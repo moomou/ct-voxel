@@ -1,0 +1,1 @@
+decloare module 'fft-js';

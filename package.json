@@ -16,6 +16,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "fft.js": "^4.0.4",
     "three": "^0.182.0"
   }
 }

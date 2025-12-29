@@ -15,6 +15,43 @@
     </style>
   </head>
   <body>
+    <div id="canvas-container" style="position: absolute; margin: 25px">
+      <div
+        style="
+          display: flex;
+          align-items: center;
+          margin-bottom: 25px;
+          color: white;
+          font-family: sans-serif;
+        "
+      >
+        <label>Slice Height (Y): </label>
+        <input type="range" id="ySlider" min="0" max="127" value="64" />
+        <span id="yLabel" style="color: white">64</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 5px">
+        <canvas
+          id="sinogramCanvas"
+          width="128"
+          height="180"
+          style="
+            border: 1px solid white;
+            image-rendering: pixelated;
+            width: 256px;
+          "
+        ></canvas>
+        <canvas
+          id="ctCanvas"
+          width="128"
+          height="128"
+          style="
+            border: 1px solid white;
+            image-rendering: pixelated;
+            width: 256px;
+          "
+        ></canvas>
+      </div>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>
