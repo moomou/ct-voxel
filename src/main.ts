@@ -152,18 +152,6 @@ function setupVoxelWorld() {
 
   const fft = new FFT(SIZE);
   const out = fft.createComplexArray();
-  const ramp = new Float32Array(SIZE);
-
-  // fft is stored [DC, pos_low, ... pos_max, neg_max, ... neg_low]
-  for (let i = 0; i < SIZE; i++) {
-    let freq = 0;
-    if (i <= SIZE / 2) {
-      freq = i; // DC @ 0, pos freq ramps up
-    } else {
-      freq = SIZE - i; // neg also ramps up
-    }
-    ramp[i] = freq / HALF_SIZE;
-  }
 
   const voxelWorld = () => voxelStepperAll(SIZE);
   const getObjectId = (() => {
@@ -373,6 +361,8 @@ function setupVoxelWorld() {
   }
 
   function getSinogramData(yValue: number) {
+    // sinogram y axis = deg
+    // sinogram x axis = x
     const sinogram = new Float32Array(180 * SIZE);
 
     for (let deg = 0; deg < 180; deg++) {
@@ -384,6 +374,19 @@ function setupVoxelWorld() {
     }
 
     return sinogram;
+  }
+
+  const ramp = new Float32Array(SIZE);
+
+  // fft is stored [DC, pos_low, ... pos_max, neg_max, ... neg_low]
+  for (let i = 0; i < SIZE; i++) {
+    let freq = 0;
+    if (i <= SIZE / 2) {
+      freq = i; // DC @ 0, pos freq ramps up
+    } else {
+      freq = SIZE - i; // neg also ramps up
+    }
+    ramp[i] = freq / HALF_SIZE;
   }
 
   function applyFFTRampFilter(sinogramRow: Float32Array) {
@@ -410,12 +413,14 @@ function setupVoxelWorld() {
     return filteredRow;
   }
 
-  function backProject(y: number) {
+  function backProjectWithRampFilter(y: number) {
     const reconSlice = new Float32Array(SIZE * SIZE);
+
     const sinogram = getSinogramData(y);
     const filteredSinogram = new Float32Array(sinogram.length);
 
     // apply ramp filter
+    // which is a V shaped filter - ie high freq gets thru
     for (let deg = 0; deg < 180; deg++) {
       const start = deg * SIZE;
       const row = sinogram.slice(start, start + SIZE);
@@ -603,7 +608,7 @@ function setupVoxelWorld() {
     const ctCanvas = document.getElementById("ctCanvas") as HTMLCanvasElement;
     const ctCtx = ctCanvas.getContext("2d")!;
 
-    const data = backProject(y);
+    const data = backProjectWithRampFilter(y);
     const imageData = ctCtx.createImageData(SIZE, SIZE);
 
     // Normalization is key because values will be very high
