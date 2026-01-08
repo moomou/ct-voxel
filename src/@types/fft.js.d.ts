@@ -1,1 +1,1 @@
-decloare module 'fft-js';
+declare module 'fft.js';
