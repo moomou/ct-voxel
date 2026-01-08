@@ -5,25 +5,12 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 type Vec3 = [number, number, number];
 type Vec2 = [number, number];
 
+const I0 = 1000; // Initial photon count (Intensity)
+
 // 1. Create a 128x128 buffer for the X-ray image
 const detectorWidth = 128;
 const detectorHeight = 128;
 const xrayData = new Float32Array(detectorWidth * detectorHeight);
-
-// 2. Create the Three.js Texture
-const xrayTexture = new THREE.DataTexture(
-  xrayData,
-  detectorWidth,
-  detectorHeight,
-  THREE.RedFormat, // We only need one channel (density)
-  THREE.FloatType
-);
-
-// 3. Create a Plane to display the X-ray
-const planeGeo = new THREE.PlaneGeometry(50, 50);
-const planeMat = new THREE.MeshBasicMaterial({ map: xrayTexture });
-
-const detectorPlane = new THREE.Mesh(planeGeo, planeMat);
 
 /**
  * Iterates through a 3D grid and yields [x, y, z] coordinates.
@@ -56,7 +43,6 @@ function* voxelStepperAll(size: number): Generator<Vec3> {
 const scene = new THREE.Scene();
 const axesHelper = new THREE.AxesHelper(25);
 
-scene.add(detectorPlane);
 scene.add(axesHelper);
 const camera = new THREE.PerspectiveCamera(
   75,
@@ -151,7 +137,6 @@ function setupVoxelWorld() {
   const WORLD_CENTER: Vec3 = [64, 32, 64];
 
   const fft = new FFT(SIZE);
-  const out = fft.createComplexArray();
 
   const voxelWorld = () => voxelStepperAll(SIZE);
   const getObjectId = (() => {
@@ -232,24 +217,6 @@ function setupVoxelWorld() {
     return objid;
   }
 
-  // (function setupScene() {
-  //   // add objects; note we need to add from largest to smallest
-  //   // due to how data and density are written
-  //   addSphere([64, 32, 64], 32, 0.5); // "skin"
-  //   addSphere([64, 40, 64], 8, 0.8); // "organ1"
-  //   addSphere([64, 16, 64], 8, 0.7); // "organ2"
-  //   addCube([64, 16, 80], 10, 1); // bone
-
-  //   // setup up a plane at the bottom
-  //   for (let z = 0; z < SIZE; z++) {
-  //     for (let x = 0; x < SIZE; x++) {
-  //       const idx = get1DIndex(x, 0, z);
-  //       data[idx] = 1;
-  //       densitys[idx] = 1;
-  //     }
-  //   }
-  // })();
-
   (function setupScene() {
     // 1. The "Skull" (Hollow Sphere)
     // We add a large sphere, then an "air" sphere inside it
@@ -266,7 +233,11 @@ function setupVoxelWorld() {
     // 4. A Small "Foreign Object" (High contrast test)
     addSphere([64, 90, 40], 5, 1.5);
 
-    // 5. The "Scanning Table" (Bottom Plane)
+    // 5. STREAK ARTIFACT TEST (Metal Insert)
+    // A very high density object. In real CT, these cause "streak artifacts."
+    addCube([100, 80, 64], 6, 5.0);
+
+    // 6. The "Scanning Table" (Bottom Plane)
     for (let z = 0; z < SIZE; z++) {
       for (let x = 0; x < SIZE; x++) {
         const idx = get1DIndex(x, 5, z);
@@ -276,64 +247,18 @@ function setupVoxelWorld() {
     }
   })();
 
-  // (function setupScene() {
-  //   const SIZE = 128;
-  //   // 1. THE SKULL (High Density Shell)
-  //   // Outer bone layer
-  //   addSphere([64, 64, 64], 60, 1.0);
-  //   // Air/Brain cavity (hollows the skull)
-  //   addSphere([64, 64, 64], 56, 0.01);
-
-  //   // 2. THE BRAIN (Low Density Mass)
-  //   // Fills the cavity with a soft tissue density
-  //   addSphere([64, 64, 64], 54, 0.2);
-
-  //   // 3. VENTRICLES (Empty Space)
-  //   // Two symmetrical "butterfly" shapes in the center
-  //   addSphere([54, 64, 64], 8, 0.0);
-  //   addSphere([74, 64, 64], 8, 0.0);
-
-  //   // 4. THE "SPINE" & CANAL
-  //   // A dense cube with a hollow center to test edge-preserving filtering
-  //   addCube([64, 64, 64], 16, 1.2);
-  //   addSphere([64, 64, 64], 4, 0.0); // Hollow center of the spine
-
-  //   // 5. RESOLUTION TEST (Small "Seeds")
-  //   // A row of tiny, high-density points.
-  //   // If your Ramp filter is working, you'll see separate dots.
-  //   // If not, they will blur into one gray line.
-  //   for (let i = 0; i < 5; i++) {
-  //     addSphere([40 + i * 12, 40, 90], 2, 1.8);
-  //   }
-
-  //   // 6. STREAK ARTIFACT TEST (Metal Insert)
-  //   // A very high density object. In real CT, these cause "streak artifacts."
-  //   addCube([100, 80, 64], 6, 5.0);
-
-  //   // 7. THE SCANNING BED
-  //   // A flat horizontal plane at the bottom
-  //   for (let z = 0; z < SIZE; z++) {
-  //     for (let x = 0; x < SIZE; x++) {
-  //       // Create a table 4 units thick
-  //       for (let y = 2; y < 6; y++) {
-  //         const idx = get1DIndex(x, y, z);
-  //         data[idx] = 1;
-  //         densitys[idx] = 0.6;
-  //       }
-  //     }
-  //   }
-  // })();
-
   function take2DXray(angle: number) {
     // angle to radian
     const rad = (Math.PI * angle) / 180;
     const detector = new Float32Array(SIZE * SIZE);
 
     for (let v = 0; v < SIZE; v++) {
+      // v for y
       for (let u = 0; u < SIZE; u++) {
-        // rotate along the center of the object
+        // u for x
         let density = 0;
         for (let d = -64; d < 64; d++) {
+          // d for z; note the range here is -64 to 64 because we want the X ray to rotate around the center of the voxel world but our coordinate system is from 0 to 128
           const x = Math.floor(
             HALF_SIZE + (u - HALF_SIZE) * Math.cos(rad) - d * Math.sin(rad)
           );
@@ -348,7 +273,8 @@ function setupVoxelWorld() {
           }
         }
 
-        detector[u + v * SIZE] = density;
+        const I = I0 * Math.exp(-density * 0.05); // 0.05 is the "attenuation coefficient"
+        detector[u + v * SIZE] = I;
       }
     }
 
@@ -361,15 +287,17 @@ function setupVoxelWorld() {
   }
 
   function getSinogramData(yValue: number) {
-    // sinogram y axis = deg
-    // sinogram x axis = x
     const sinogram = new Float32Array(180 * SIZE);
 
     for (let deg = 0; deg < 180; deg++) {
       const xray2d = xray2DByDeg[deg];
+
       // now grab the density at Y
       for (let u = 0; u < SIZE; u++) {
-        sinogram[u + deg * SIZE] = xray2d[u + yValue * SIZE];
+        const observed = xray2d[u + yValue * SIZE];
+        const calculated = -Math.log(Math.max(observed, 0.001) / I0);
+
+        sinogram[u + deg * SIZE] = calculated;
       }
     }
 
@@ -377,7 +305,6 @@ function setupVoxelWorld() {
   }
 
   const ramp = new Float32Array(SIZE);
-
   // fft is stored [DC, pos_low, ... pos_max, neg_max, ... neg_low]
   for (let i = 0; i < SIZE; i++) {
     let freq = 0;
@@ -448,6 +375,25 @@ function setupVoxelWorld() {
     return reconSlice;
   }
 
+  const full3DRecon = new Float32Array(SIZE * SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    const xzSlice = backProjectWithRampFilter(y);
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      full3DRecon[y * (SIZE * SIZE) + i] = xzSlice[i];
+    }
+  }
+
+  function yzFrom3DRecon(xValue: number) {
+    const yzSlice = new Float32Array(SIZE * SIZE);
+    for (let z = 0; z < SIZE; z++) {
+      for (let y = 0; y < SIZE; y++) {
+        const volIdx = xValue + y * SIZE * SIZE + z * SIZE;
+        yzSlice[y + z * SIZE] = full3DRecon[volIdx];
+      }
+    }
+    return yzSlice;
+  }
+
   const positions = [];
   const colors = [];
   const indices = [];
@@ -490,7 +436,6 @@ function setupVoxelWorld() {
 
   const posArray = new Float32Array(positions);
   const idxArray = new Uint32Array(indices);
-  const colorArray = new Float32Array(colors);
 
   // Create the Geometry
   const geometry = new THREE.BufferGeometry();
@@ -511,8 +456,6 @@ function setupVoxelWorld() {
   });
   const mesh = new THREE.Mesh(geometry, material);
 
-  // camera.position.set(128, 128, 128);
-  // camera.lookAt(64, 64, 64);
   camera.position.set(200, 200, 200);
   camera.lookAt(...WORLD_CENTER); // Look at the center of your voxel volume
 
@@ -520,10 +463,6 @@ function setupVoxelWorld() {
   const sunLight = new THREE.DirectionalLight(0xffffff, 1.0);
   sunLight.position.set(50, 100, 50);
   scene.add(sunLight);
-
-  // Add a soft ambient light so the shadows aren't pure black
-  // const ambientLight = new THREE.AmbientLight(0x404040);
-  // scene.add(ambientLight);
 
   scene.add(mesh);
   renderer.render(scene, camera);
@@ -540,50 +479,13 @@ function setupVoxelWorld() {
   controls.minDistance = 10;
   controls.maxDistance = 500;
 
-  let currentAngle = 0;
-
-  function updateXray() {
-    currentAngle += 1; // Orbit 1 degree per frame
-    const rad = (currentAngle * Math.PI) / 180;
-
-    for (let v = 0; v < 128; v++) {
-      for (let u = 0; u < 128; u++) {
-        let totalDensity = 0;
-
-        // Raymarching
-        for (let d = -64; d < 64; d++) {
-          // The formula we discussed:
-          const x = Math.floor(
-            64 + (u - 64) * Math.cos(rad) + d * Math.sin(rad)
-          );
-          const z = Math.floor(
-            64 - (u - 64) * Math.sin(rad) + d * Math.cos(rad)
-          );
-          const y = v;
-
-          if (x >= 0 && x < 128 && z >= 0 && z < 128 && y >= 0 && y < 128) {
-            totalDensity += densitys[x + y * 128 + z * 128 * 128];
-          }
-        }
-
-        // Map density to a pixel value (Beer-Lambert Law)
-        xrayData[u + v * 128] = Math.exp(-totalDensity * 0.1);
-      }
-    }
-
-    // Tell Three.js to upload the new data to the GPU
-    xrayTexture.needsUpdate = true;
-
-    // Position the detector plane so it orbits with the ray
-    detectorPlane.position.set(100 * Math.sin(rad), 64, 100 * Math.cos(rad));
-    detectorPlane.lookAt(64, 64, 64);
-  }
-
   function drawSinogram(y: number) {
     const sinCanvas = document.getElementById(
       "sinogramCanvas"
     ) as HTMLCanvasElement;
+
     const ctx = sinCanvas.getContext("2d")!;
+
     const data = getSinogramData(y);
     const imageData = ctx.createImageData(SIZE, 180);
 
@@ -604,8 +506,29 @@ function setupVoxelWorld() {
     ctx.putImageData(imageData, 0, 0);
   }
 
-  function drawReconstruction(y: number) {
-    const ctCanvas = document.getElementById("ctCanvas") as HTMLCanvasElement;
+  function drawReconstructionYZ(x: number) {
+    const ctCanvas = document.getElementById("ctYZCanvas") as HTMLCanvasElement;
+    const ctCtx = ctCanvas.getContext("2d")!;
+
+    const data = yzFrom3DRecon(x);
+    const imageData = ctCtx.createImageData(SIZE, SIZE);
+
+    // Normalization is key because values will be very high
+    const maxVal = Math.max(...data) || 1;
+
+    for (let i = 0; i < data.length; i++) {
+      const brightness = (data[i] / maxVal) * 255;
+      const idx = i * 4;
+      imageData.data[idx] = brightness;
+      imageData.data[idx + 1] = brightness;
+      imageData.data[idx + 2] = brightness;
+      imageData.data[idx + 3] = 255;
+    }
+    ctCtx.putImageData(imageData, 0, 0);
+  }
+
+  function drawReconstructionXZ(y: number) {
+    const ctCanvas = document.getElementById("ctXZCanvas") as HTMLCanvasElement;
     const ctCtx = ctCanvas.getContext("2d")!;
 
     const data = backProjectWithRampFilter(y);
@@ -632,20 +555,18 @@ function setupVoxelWorld() {
     yLabel.innerText = y.toString();
 
     drawSinogram(y);
-    drawReconstruction(y);
+    drawReconstructionXZ(y);
+    drawReconstructionYZ(y);
   });
 
   setTimeout(() => {
     drawSinogram(0);
-    drawReconstruction(0);
+    drawReconstructionXZ(0);
   }, 3);
 
   // 3. Animation Loop
   function animate() {
     requestAnimationFrame(animate);
-
-    // Update whenever the slider moves
-    // updateXray();
 
     // Required if enableDamping is true
     controls.update();
